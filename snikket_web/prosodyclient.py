@@ -422,6 +422,10 @@ class ProsodyClient:
     def _register_client_endpoint(self) -> str:
         return "{}/oauth2/register".format(self._endpoint_base)
 
+    @property
+    def _portal_client_endpoint(self) -> str:
+        return "{}/portal_login/client".format(self._endpoint_base)
+
     def _admin_v1_endpoint(
         self,
         *path_segments: str,
@@ -493,6 +497,22 @@ class ProsodyClient:
         return self._client_info is not None
 
     async def register_client(self) -> None:
+        async with self._plain_session as session:
+            # Login links are issued for a client created by the server, so use
+            # that client if the server provides one.
+            async with session.post(self._portal_client_endpoint) as resp:
+                if resp.status == 200:
+                    self._client_info = await resp.json()
+                    return
+                if resp.status != 404:
+                    raise RuntimeError(
+                        "Failed to fetch client from backend server: ({}): {}",
+                        resp.status,
+                        await resp.text(),
+                    )
+
+        # Older servers require us to register a client ourselves. They do not
+        # support login links.
         self.logger.debug(
             "sending OAuth2 client registration request (payload omitted)"
         )
