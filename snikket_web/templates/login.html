@@ -15,6 +15,12 @@
 	<form method="POST" action="{{ url_for('.login') }}" name="login" id="login-form" onsubmit="return domainCheck();" data-addressid="{{ form.address.id }}" data-domain="{{ config["SNIKKET_DOMAIN"] }}">
 		{{ form.csrf_token }}
 		{% call render_errors(form) %}{% endcall %}
+		{% if login_link_invalid %}
+		<div class="box alert" role="alert">
+			<header>{% trans %}Login link expired{% endtrans %}</header>
+			<p>{% trans %}That login link is invalid or has expired. Request a new one, or sign in with your password.{% endtrans %}</p>
+		</div>
+		{% endif %}
 		<div class="box alert" role="alert" style="display: none;" id="id-warning">
 			<header>{% trans %}Incorrect address{% endtrans %}</header>
 			<p>{% trans snikket_domain=config["SNIKKET_DOMAIN"] %}This Snikket service only hosts addresses ending in <em>@{{ snikket_domain }}</em>. Your password was not sent.{% endtrans %}</p>

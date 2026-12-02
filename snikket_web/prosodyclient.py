@@ -419,6 +419,10 @@ class ProsodyClient:
         return "{}/rest".format(self._endpoint_base)
 
     @property
+    def _introspect_endpoint(self) -> str:
+        return "{}/oauth2/introspect".format(self._endpoint_base)
+
+    @property
     def _register_client_endpoint(self) -> str:
         return "{}/oauth2/register".format(self._endpoint_base)
 
@@ -444,17 +448,27 @@ class ProsodyClient:
     async def _oauth2_bearer_token(
         self, session: aiohttp.ClientSession, jid: str, password: str
     ) -> TokenInfo:
+        return await self._oauth2_token_request(
+            session,
+            {
+                "grant_type": "password",
+                "username": jid.split("@")[0],
+                "password": password,
+                "scope": " ".join([SCOPE_RESTRICTED, SCOPE_DEFAULT, SCOPE_ADMIN]),
+            },
+        )
+
+    async def _oauth2_token_request(
+        self,
+        session: aiohttp.ClientSession,
+        fields: typing.Dict[str, str],
+        rejections: typing.Collection[str] = ("invalid_grant",),
+    ) -> TokenInfo:
         if not self.is_client_registered():
             self.logger.debug("registering oauth client...")
             await self.register_client()
             self.logger.debug("registered client!")
-        request = aiohttp.FormData()
-        request.add_field("grant_type", "password")
-        request.add_field("username", jid.split("@")[0])
-        request.add_field("password", password)
-        request.add_field(
-            "scope", " ".join([SCOPE_RESTRICTED, SCOPE_DEFAULT, SCOPE_ADMIN])
-        )
+        request = aiohttp.FormData(fields)
 
         self.logger.debug("sending OAuth2 request (payload omitted)")
         async with session.post(
@@ -468,7 +482,7 @@ class ProsodyClient:
                 # OAuth2 spec says that’s what can happen when some stuff is
                 # wrong.
                 # we have to interpret the JSON further
-                if auth_info["error"] == "invalid_grant":
+                if auth_info["error"] in rejections:
                     raise abort(401)
 
             if auth_status == 200:
@@ -569,6 +583,36 @@ class ProsodyClient:
         self._store_token_in_session(token_info)
         http_session[self.SESSION_ADDRESS] = jid
         return True
+
+    async def login_with_code(self, code: str) -> str:
+        """
+        Sign in using the single-use authorization code from a login link.
+
+        The account is the one the server issued the code for. Its address is
+        returned.
+        """
+        # The code is bound to the server's current client for us, which may
+        # have been replaced since we last fetched it.
+        await self.register_client()
+        async with self._plain_session as session:
+            token_info = await self._oauth2_token_request(
+                session,
+                {"grant_type": "authorization_code", "code": code},
+                # The server does not distinguish bad codes from bad clients
+                rejections=("invalid_grant", "invalid_client", "invalid_request"),
+            )
+            async with session.post(
+                self._introspect_endpoint,
+                auth=self.get_client_auth(),
+                data={"token": token_info.token},
+            ) as resp:
+                resp.raise_for_status()
+                username = (await resp.json())["username"]
+
+        jid = "{}@{}".format(username, current_app.config["SNIKKET_DOMAIN"])
+        self._store_token_in_session(token_info)
+        http_session[self.SESSION_ADDRESS] = jid
+        return jid
 
     @property
     def session_token(self) -> str:

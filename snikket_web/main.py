@@ -49,6 +49,16 @@ class LoginForm(BaseForm):
     )
 
 
+class LoginLinkForm(BaseForm):
+    code = wtforms.HiddenField(
+        validators=[wtforms.validators.InputRequired()],
+    )
+
+    action_signin = wtforms.SubmitField(
+        _l("Continue"),
+    )
+
+
 @bp.route("/-")
 async def index() -> werkzeug.Response:
     return redirect(url_for("index"))
@@ -88,6 +98,46 @@ async def login() -> typing.Union[str, werkzeug.Response]:
                 return redirect(url_for('user.index'))
 
     return await render_template("login.html", form=form)
+
+
+@bp.route("/login_result", methods=["GET", "POST"])
+async def login_link() -> typing.Union[str, quart.Response, werkzeug.Response]:
+    # Login links are created by the XMPP server at the request of an
+    # authenticated XMPP session. The links contain a one-time code which is
+    # only redeemed on POST.
+    form = LoginLinkForm()
+    if request.method == "POST":
+        if form.validate():
+            if client.has_session:
+                await client.logout()
+            try:
+                address = await client.login_with_code(form.code.data)
+            except werkzeug.exceptions.Unauthorized:
+                pass
+            else:
+                await flash(
+                    _("You are now signed in as %(address)s.",
+                      address=address),
+                    "success"
+                )
+                return redirect(url_for("user.index"))
+        return await render_template(
+            "login.html",
+            form=LoginForm(formdata=None),
+            login_link_invalid=True,
+        )
+
+    form.code.data = request.args.get("code")
+    if not form.code.data:
+        return redirect(url_for(".login"))
+
+    response = quart.Response(
+        await render_template("login_link.html", form=form)
+    )
+    # Keep the code out of caches and third-party logs
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @bp.route("/meta/about.html")
