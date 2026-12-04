@@ -21,9 +21,13 @@ FROM debian:trixie-slim
 ARG BUILD_SERIES=dev
 ARG BUILD_ID=0
 
-COPY docker/env.py /etc/snikket-web-portal/env.py
+RUN groupadd --system --gid 64051 snikket-portal \
+    && useradd --system --uid 64051 --gid snikket-portal --no-create-home --shell /usr/sbin/nologin snikket-portal \
+    && install -d -m 0700 -o snikket-portal -g snikket-portal /etc/snikket-web-portal
 
-ENV SNIKKET_WEB_PYENV=/etc/snikket-web-portal/env.py
+COPY docker/env.py /opt/snikket-web-portal/env.py
+
+ENV SNIKKET_WEB_PYENV=/opt/snikket-web-portal/env.py
 
 ENV SNIKKET_WEB_PROSODY_ENDPOINT=http://127.0.0.1:5280/
 
@@ -48,4 +52,5 @@ COPY babel.cfg /opt/snikket-web-portal/babel.cfg
 RUN echo "$BUILD_SERIES $BUILD_ID" > /opt/snikket-web-portal/.app_version
 
 ADD docker/entrypoint.sh /entrypoint.sh
+USER snikket-portal
 ENTRYPOINT ["/bin/sh", "/entrypoint.sh"]
